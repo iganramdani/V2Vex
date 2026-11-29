@@ -84,7 +84,7 @@ object XrayConfigGenerator {
                         add("proxy")
                     }
                     put("probeUrl", settings.speedTest.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" })
-                    put("probeInterval", "30s")
+                    put("probeInterval", "10s")
                     put("enableConcurrency", true)
                 }
             }
@@ -639,7 +639,7 @@ object XrayConfigGenerator {
                     put("tag", "auto-failover")
                     putJsonArray("selector") { add("proxy") }
                     putJsonObject("strategy") {
-                        put("type", "leastPing")
+                        put("type", if (settings.balancerStrategy in setOf("leastPing", "random", "roundRobin")) settings.balancerStrategy else "leastPing")
                     }
                 })
             }

@@ -528,6 +528,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Text("Balancer Strategy", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("leastPing" to "Least Ping", "random" to "Random", "roundRobin" to "Round Robin").forEach { (key, label) ->
+                        FilterChip(
+                            selected = settings.balancerStrategy == key,
+                            onClick = { onUpdateSettings { it.copy(balancerStrategy = key) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
             }
         }
 

@@ -117,7 +117,7 @@ class V2VexVpnService : VpnService() {
         createNotificationChannel()
         val app = application as V2VexApp
         xrayProcess = XrayProcessManager(this, app.coreManager)
-        LogBuffer.d("VPN", "V2VexVpnService v3.3 ready")
+        LogBuffer.d("VPN", "V2VexVpnService v3.3.1 ready")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -389,13 +389,19 @@ class V2VexVpnService : VpnService() {
 
     private suspend fun runProxyHealthProbe(settings: AppSettings): Int {
         val useAuth = settings.allowLan && settings.lanProxyUsername.isNotBlank() && settings.lanProxyPassword.isNotBlank()
-        return LatencyTester.testRealProxyDelay(
-            httpProxyPort = settings.httpPort,
-            probeUrl = settings.speedTest.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
-            timeoutMs = 3500,
-            proxyUser = if (useAuth) settings.lanProxyUsername else "",
-            proxyPassword = if (useAuth) settings.lanProxyPassword else ""
-        )
+        // Mobile HTTPUpgrade/TLS handshakes can exceed 3.5s: use 3 attempts x 8s before declaring the engine unhealthy
+        repeat(3) { attempt ->
+            val ms = LatencyTester.testRealProxyDelay(
+                httpProxyPort = settings.httpPort,
+                probeUrl = settings.speedTest.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
+                timeoutMs = 8000,
+                proxyUser = if (useAuth) settings.lanProxyUsername else "",
+                proxyPassword = if (useAuth) settings.lanProxyPassword else ""
+            )
+            if (ms > 0) return ms
+            if (attempt < 2) delay(700)
+        }
+        return -1
     }
 
     private fun hasXrayOnlyFeaturesEnabled(settings: AppSettings): Boolean {
@@ -464,7 +470,7 @@ class V2VexVpnService : VpnService() {
         // Coalesce rapid setting taps into a single clean reload — eliminates exit-143/141 races!
         reloadJob?.cancel()
         reloadJob = serviceScope.launch(Dispatchers.IO) {
-            delay(280)
+            delay(900)
             lifecycleMutex.withLock {
                 if (!tproxyActive) return@withLock
                 val app = application as V2VexApp

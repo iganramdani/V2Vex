@@ -136,6 +136,7 @@ data class AppSettings(
     // Xray Observatory Auto-Failover & Least-Ping Load Balancer
     val enableAutoFailover: Boolean = false,
     val failoverNodeIds: List<String> = emptyList(),
+    val balancerStrategy: String = "leastPing", // leastPing / random / roundRobin
 
     // Routing
     val routingPreset: RoutingPreset = RoutingPreset.BYPASS_LAN,

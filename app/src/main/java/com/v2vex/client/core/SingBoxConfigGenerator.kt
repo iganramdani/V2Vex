@@ -127,12 +127,15 @@ object SingBoxConfigGenerator {
                 add(buildJsonObject {
                     put("type", "direct")
                     put("tag", "direct")
-                    if (sbStrategy != null) put("domain_strategy", sbStrategy)
                 })
             }
 
             putJsonObject("route") {
-                put("default_domain_resolver", "direct-dns")
+                // Sing-box 1.12+: legacy outbound domain_strategy was removed -> use route-level resolver object
+                putJsonObject("default_domain_resolver") {
+                    put("server", "direct-dns")
+                    if (sbStrategy != null) put("strategy", sbStrategy)
+                }
                 putJsonArray("rules") {
                     // Modern Sing-box 1.11+ sniffing & port-53 DNS hijack actions
                     if (settings.sniffing.enabled) {
@@ -272,7 +275,6 @@ object SingBoxConfigGenerator {
         detourTag: String? = null
     ): JsonObject = buildJsonObject {
         put("tag", tag)
-        if (domainStrategy != null) put("domain_strategy", domainStrategy)
         if (!detourTag.isNullOrBlank()) put("detour", detourTag)
         when (profile.protocol) {
             ProxyProtocol.HYSTERIA2 -> {

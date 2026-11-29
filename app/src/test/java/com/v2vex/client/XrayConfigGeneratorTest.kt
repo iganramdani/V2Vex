@@ -185,7 +185,8 @@ class XrayConfigGeneratorTest {
         assertTrue(generated.contains("\"action\": \"hijack-dns\""))
         assertTrue(generated.contains("\"action\": \"reject\""))
         assertTrue(generated.contains("\"type\": \"https\""))
-        assertTrue(generated.contains("\"domain_strategy\": \"ipv4_only\""))
+        assertFalse(generated.contains("\"domain_strategy\""))
+        assertTrue(generated.contains("\"strategy\": \"ipv4_only\""))
         assertFalse(generated.contains("\"type\": \"block\""))
     }
 }
