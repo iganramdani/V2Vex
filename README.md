@@ -1,21 +1,21 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="V2Vex v3.3.1 — Two-Tone Minimalist Android Proxy Flagship" width="100%" />
+<img src="docs/banner.svg" alt="V2Vex v4.0.0 — Two-Tone Minimalist Android Proxy Flagship" width="100%" />
 
 <br/>
 
 [![Latest Release](https://img.shields.io/github/v/release/iganramdani/V2Vex?style=for-the-badge&logo=github&color=F4F4F6&labelColor=121317)](https://github.com/iganramdani/V2Vex/releases/latest)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/iganramdani/V2Vex/build-release.yml?style=for-the-badge&logo=githubactions&color=10B981&labelColor=121317)](https://github.com/iganramdani/V2Vex/actions)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029--35)-10B981?style=for-the-badge&logo=android&logoColor=white&labelColor=121317)](https://github.com/iganramdani/V2Vex/releases/latest)
-[![UX](https://img.shields.io/badge/UX-Two--Tone%20Minimalist-F4F4F6?style=for-the-badge&labelColor=121317)](#-whats-new-in-v331)
+[![UX](https://img.shields.io/badge/UX-Two--Tone%20Minimalist-F4F4F6?style=for-the-badge&labelColor=121317)](#-whats-new-in-v400)
 [![Credits](https://img.shields.io/badge/Open%20Source-Credits%20%26%20Respect-10B981?style=for-the-badge&labelColor=121317)](#-credits--open-source-respect)
 
 <br/>
 
 ### ⚪⚫ Two-Tone Minimalist UX · 🛡️ Pure L3 TUN · ⚡ Dual-Core (Xray + Sing-box) · 🧪 BugHost Sniper · 🪵 Strict-Privacy `.txt` Log
 
-[**⬇️ Download v3.3.1 APK**](https://github.com/iganramdani/V2Vex/releases/latest) •
-[**🔥 What's New in v3.3.1**](#-whats-new-in-v331) •
+[**⬇️ Download v4.0.0 APK**](https://github.com/iganramdani/V2Vex/releases/latest) •
+[**🔥 What's New in v4.0.0**](#-whats-new-in-v400) •
 [**🎯 Real-Device Calibration**](#-real-device-forensic-calibration) •
 [**⚔️ vs Competitors**](#%EF%B8%8F-vs-competitors) •
 [**🙏 Credits & Respect**](#-credits--open-source-respect) •
@@ -25,27 +25,33 @@
 
 ---
 
-## 🚀 Download Ready-to-Install v3.3.1 APK
+## 🚀 Download Ready-to-Install v4.0.0 APK
 
 > [!IMPORTANT]
-> **V2Vex v3.3.1** ships **ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, and `universal`) with pinned & SHA-256 verified **`XTLS/Xray-core`**, **`SagerNet/sing-box`**, native C **`hev-socks5-tunnel`**, and **`geoip.dat` & `geosite.dat`** — engineered for Pure L3 TUN telemetry, fast cached DoH DNS, and near-zero screen-off SystemUI wakeups.
+> **V2Vex v4.0.0** ships **ABI-split APKs** (`arm64-v8a`, `armeabi-v7a`, and `universal`) with pinned & SHA-256 verified **`XTLS/Xray-core`**, **`SagerNet/sing-box`**, native C **`hev-socks5-tunnel`**, and **`geoip.dat` & `geosite.dat`** — engineered for Pure L3 TUN telemetry, fast cached DoH DNS, and near-zero screen-off SystemUI wakeups.
 
 <div align="center">
 
-[![Download V2Vex v3.3.1 APK](https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20DOWNLOAD%20V2VEX%20v3.3.1%20APK%20(arm64%20%7C%20armv7%20%7C%20universal)-10B981?style=for-the-badge&logo=android&logoColor=032217)](https://github.com/iganramdani/V2Vex/releases/latest)
+[![Download V2Vex v4.0.0 APK](https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20DOWNLOAD%20V2VEX%20v4.0.0%20APK%20(arm64%20%7C%20armv7%20%7C%20universal)-10B981?style=for-the-badge&logo=android&logoColor=032217)](https://github.com/iganramdani/V2Vex/releases/latest)
 
 </div>
 
 ---
 
-## 🩹 v3.3.1 Hotfix
+## 🚀 What's New in v4.0.0 (Major Overhaul)
+- **Long-Session Reliability**: OS-event-driven network handover (`networkHandle`/`interfaceName` diff + 1s debounce + 5s cooldown), liveness-gated Doze exit recovery (SOCKS5 TCP CONNECT check), 300s `hev-socks5-tunnel` `read-write-timeout`, Xray `sockopt` TCP keepalives, and encrypted DoH+DoT DNS fallback chain.
+- **Zero-Wakeup Background**: 0 Hz idle telemetry (`combine(screenOnFlow, hasActiveTelemetryCollectors)`), state-transition-only notifications, batched `LogBuffer` disk writer (`Channel(512, DROP_OLDEST)` + atomic rotation), rolling 20-line crash tail in `XrayProcessManager`, and stripped unused Xray `stats`/`api`/`api-in` & `GLOBAL`-mode GeoData.
+- **Deterministic Dual-Core**: Sing-box for Hysteria2/TUIC, Xray-core for all others (no cross-engine restart oscillation).
+- **Decluttered UI**: Minimal 4-element `DashboardScreen` with leaf-scoped throughput, 4-category Settings Hub (*General*, *Routing & DNS*, *Core & Advanced*, *Diagnostics & Backup*), and low-frequency `connectionStatus` in `V2VexRoot`.
+
+## 🩹 v4.0.0 Hotfix
 - Sing-box 1.14: removed legacy `domain_strategy` (caused `FATAL` exit code 1) -> `route.default_domain_resolver` object.
 - Health probe: 3 attempts x 8s (was 1 x 3.5s); hot-reload debounce 900ms (fixes reload loops / `p0 was cancelled`).
 - Load balancer: selectable strategy (Least Ping / Random / Round Robin), observatory probe every 10s.
 
-## 🔥 What's New in v3.3.1
+## 🔥 What's New in v4.0.0
 
-| Pillar | v3.3.1 Engineering |
+| Pillar | v4.0.0 Engineering |
 | :--- | :--- |
 | 🛡️ **Hardened TLS & Privacy Security** | Never silently downgrades TLS verification (`insecure: true`) on Sing-box fallback when Safe SNI Spoofing (`verifyPeerCertByName`) is active; **Strict Privacy Redaction** (default ON) masks server addresses, SNI, hosts, and paths in `logV2Vex.txt`; optional **SOCKS5/HTTP username+password auth** when `Allow LAN` is enabled; 30-min auto-reset + Home pill for `debug` logs. |
 | ⚡ **True Auto Dual-Core Health Failover** | Post-connect HTTP 204 health probe + mutex-guarded runtime crash failover between **Xray-core** and **Sing-box**; Sing-box Multi-Hop Chain (`detour`) support; honest `Xray-only` badges when Sing-box is active; in-memory binary probe cache eliminates redundant Go process spawns. |
@@ -76,7 +82,7 @@ V2Vex was forensically audited on real Android hardware (**Xiaomi Redmi Note 9 `
 
 ## ⚔️ vs Competitors
 
-| Capability | ⚪ **V2Vex v3.3.1** | v2rayNG | NekoBox | HTTP Custom | Hiddify |
+| Capability | ⚪ **V2Vex v4.0.0** | v2rayNG | NekoBox | HTTP Custom | Hiddify |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **UX Design** | **Two-Tone Minimalist (Compose M3)** | Legacy XML | Legacy XML | Ad-heavy XML | Heavy Flutter |
 | **Pure L3 Speed Meter + Screen-Off Saver** | ✅ Verified `TProxyGetStats` | ⚠️ Basic | ⚠️ Basic | ❌ Basic | ⚠️ High RAM |

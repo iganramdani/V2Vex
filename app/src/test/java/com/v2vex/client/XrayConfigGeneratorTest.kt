@@ -55,7 +55,6 @@ class XrayConfigGeneratorTest {
         assertTrue(generated.contains("\"realitySettings\""))
         assertTrue(generated.contains("geosite:category-ads-all"))
         assertTrue(generated.contains("domain:local.test"))
-        assertTrue(generated.contains("\"StatsService\""))
     }
 
     @Test

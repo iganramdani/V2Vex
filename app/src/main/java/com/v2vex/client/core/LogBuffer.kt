@@ -148,8 +148,65 @@ object LogBuffer {
             }
         }
         val formattedLine = "[$ts] [${level.tag}] [$source] $message\n"
-        scope.launch { appendToDisk(formattedLine) }
+        enqueueDiskWrite(formattedLine, immediate = (level == LogLevel.ERROR))
         scheduleFlush()
+    }
+
+    private val diskChannel = kotlinx.coroutines.channels.Channel<Pair<String, Boolean>>(
+        capacity = 512,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    private val diskWriterStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun enqueueDiskWrite(line: String, immediate: Boolean) {
+        if (logFile == null) return
+        if (diskWriterStarted.compareAndSet(false, true)) {
+            scope.launch { runDiskBatchWriter() }
+        }
+        diskChannel.trySend(line to immediate)
+    }
+
+    private suspend fun runDiskBatchWriter() {
+        val batch = StringBuilder(4096)
+        var lastFlushMs = System.currentTimeMillis()
+        while (true) {
+            val first = diskChannel.receive()
+            batch.append(first.first)
+            var forceFlush = first.second
+            while (batch.length < 32_768) {
+                val next = diskChannel.tryReceive().getOrNull() ?: break
+                batch.append(next.first)
+                if (next.second) forceFlush = true
+            }
+            val now = System.currentTimeMillis()
+            if (forceFlush || batch.length >= 16_384 || now - lastFlushMs >= 1500L) {
+                flushBatchToDisk(batch.toString())
+                batch.setLength(0)
+                lastFlushMs = now
+            } else {
+                delay(1500L)
+                while (batch.length < 32_768) {
+                    val next = diskChannel.tryReceive().getOrNull() ?: break
+                    batch.append(next.first)
+                }
+                if (batch.isNotEmpty()) {
+                    flushBatchToDisk(batch.toString())
+                    batch.setLength(0)
+                    lastFlushMs = System.currentTimeMillis()
+                }
+            }
+        }
+    }
+
+    fun flushDiskSync() {
+        val pending = StringBuilder()
+        while (true) {
+            val next = diskChannel.tryReceive().getOrNull() ?: break
+            pending.append(next.first)
+        }
+        if (pending.isNotEmpty()) {
+            flushBatchToDisk(pending.toString())
+        }
     }
 
     private fun extractLiveConnectionLocked(ts: String, line: String) {
@@ -184,14 +241,20 @@ object LogBuffer {
         }
     }
 
-    private fun appendToDisk(line: String) {
+    private fun flushBatchToDisk(text: String) {
         val f = logFile ?: return
         runCatching {
             if (f.exists() && f.length() > MAX_FILE_BYTES) {
                 val tail = f.readText().takeLast(500_000)
-                f.writeText("--- log rotated ---\n$tail")
+                val tmp = File(f.parentFile, "${f.name}.tmp")
+                tmp.writeText("--- log rotated ---\n$tail$text")
+                if (!tmp.renameTo(f)) {
+                    f.writeText("--- log rotated ---\n$tail$text")
+                    tmp.delete()
+                }
+                return
             }
-            f.appendText(line)
+            f.appendText(text)
         }
     }
 

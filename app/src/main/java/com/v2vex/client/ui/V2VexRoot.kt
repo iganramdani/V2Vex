@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,7 @@ fun V2VexRoot(
     val settings by vm.settings.collectAsState()
     val selectedProfileId by vm.selectedProfileId.collectAsState()
     val speedHistory by vm.speedHistory.collectAsState()
-    val vpnSnapshot by vm.vpnSnapshot.collectAsState()
+    val connectionStatus by com.v2vex.client.service.VpnStateHolder.connectionStatus.collectAsStateWithLifecycle()
     val coreInfo by vm.coreInfo.collectAsState()
     val coreUpdateBusy by vm.coreUpdateBusy.collectAsState()
     val coreUpdateProgress by vm.coreUpdateProgress.collectAsState()
@@ -139,7 +140,7 @@ fun V2VexRoot(
                     } else {
                         "${selectedProfile?.name ?: "None"} (${selectedProfile?.shortBadge() ?: ""})"
                     }
-                    val header = "VPN State: ${vpnSnapshot.state} (${vpnSnapshot.coreMode})\n" +
+                    val header = "VPN State: ${connectionStatus.state} (${connectionStatus.coreMode})\n" +
                         "Xray: ${coreInfo.installedVersion} | src=${coreInfo.binarySource} | exec=${coreInfo.executable}\n" +
                         "Sing-box: ${coreInfo.singBoxVersion} | src=${coreInfo.singBoxSource} | exec=${coreInfo.singBoxExecutable}\n" +
                         "GeoIP=${coreInfo.geoIpSizeBytes}B (${geoIpTags.size} tags) | GeoSite=${coreInfo.geoSiteSizeBytes}B (${geoSiteTags.size} tags)\n" +
@@ -163,20 +164,14 @@ fun V2VexRoot(
                 } else {
                     when (currentTab) {
                         RootTab.DASHBOARD -> DashboardScreen(
-                            snapshot = vpnSnapshot,
+                            status = connectionStatus,
                             selectedProfile = selectedProfile,
                             settings = settings,
                             coreInfo = coreInfo,
                             onToggleVpn = onRequestToggleVpn,
                             onOpenNodes = { currentTab = RootTab.NODES },
-                            onOpenSpeedLab = { currentTab = RootTab.SPEEDLAB },
-                            onOpenCoreSettings = { currentTab = RootTab.SETTINGS },
                             onOpenLogs = { showLogs = true },
-                            onPingSelected = { vm.pingSelected() },
-                            onToggleBlockQuic = { vm.toggleBlockQuic() },
-                            onToggleFragment = { vm.toggleFragment() },
-                            onToggleMux = { vm.toggleMux() },
-                            onCycleRouting = { vm.cycleRouting() }
+                            onPingSelected = { vm.pingSelected() }
                         )
 
                         RootTab.NODES -> NodesScreen(
@@ -203,7 +198,7 @@ fun V2VexRoot(
                             progress = speedProgress,
                             history = speedHistory,
                             settings = settings.speedTest,
-                            isVpnConnected = vpnSnapshot.state == VpnConnectionState.CONNECTED,
+                            isVpnConnected = connectionStatus.state == VpnConnectionState.CONNECTED,
                             activeNodeName = selectedProfile?.name,
                             onStartTest = { vm.startSpeedTest() },
                             onStopTest = { vm.stopSpeedTest() },
@@ -219,8 +214,8 @@ fun V2VexRoot(
                             coreInfo = coreInfo,
                             geoSiteTags = geoSiteTags,
                             geoIpTags = geoIpTags,
-                            isVpnConnected = vpnSnapshot.state == VpnConnectionState.CONNECTED,
-                            activeCoreMode = vpnSnapshot.coreMode,
+                            isVpnConnected = connectionStatus.state == VpnConnectionState.CONNECTED,
+                            activeCoreMode = connectionStatus.coreMode,
                             coreUpdateBusy = coreUpdateBusy,
                             coreUpdateProgress = coreUpdateProgress,
                             coreUpdateStatus = coreUpdateStatus,

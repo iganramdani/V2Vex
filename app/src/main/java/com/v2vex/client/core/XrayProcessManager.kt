@@ -54,7 +54,8 @@ class XrayProcessManager(
             return false to "No executable $engineName ($source)"
         }
 
-        val startupLines = Collections.synchronizedList(mutableListOf<String>())
+        val tailLines = ArrayDeque<String>(24)
+        val tailLock = Any()
 
         return try {
             val pb = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
@@ -73,8 +74,9 @@ class XrayProcessManager(
             logJob = scope.launch(Dispatchers.IO) {
                 runCatching {
                     proc.inputStream.bufferedReader().forEachLine { line ->
-                        if (startupLines.size < 20) {
-                            startupLines.add(line)
+                        synchronized(tailLock) {
+                            if (tailLines.size >= 20) tailLines.removeFirst()
+                            tailLines.addLast(line)
                         }
                         val lvl = parseEngineLogLevel(line)
                         LogBuffer.log(lvl, engineName, line)
@@ -93,18 +95,18 @@ class XrayProcessManager(
                 val code = runCatching { proc.exitValue() }.getOrDefault(-1)
                 // Give stdout reader a brief moment to drain the final fatal line
                 delay(80)
-                val reason = synchronized(startupLines) {
-                    startupLines.lastOrNull {
+                val reason = synchronized(tailLock) {
+                    tailLines.lastOrNull {
                         it.contains("Failed to start", ignoreCase = true) ||
                             it.contains("FATAL", ignoreCase = true) ||
                             it.contains("panic:", ignoreCase = true)
-                    } ?: startupLines.lastOrNull {
+                    } ?: tailLines.lastOrNull {
                         !it.contains("[Warning]") && (
                             it.contains("failed", ignoreCase = true) ||
                                 it.contains("invalid", ignoreCase = true) ||
                                 it.contains("error", ignoreCase = true)
                             )
-                    } ?: startupLines.lastOrNull()
+                    } ?: tailLines.lastOrNull()
                 }?.take(600)
                 val detail = if (!reason.isNullOrBlank()) " — $reason" else ""
                 LogBuffer.e("Core", "$engineName exited immediately (code $code)$detail")
@@ -116,7 +118,7 @@ class XrayProcessManager(
                 val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
                 // Only fire unexpected exit if THIS generation is still the active process!
                 if (generation.get() == myGen && process === proc) {
-                    val lastLine = synchronized(startupLines) { startupLines.lastOrNull() }?.take(160)
+                    val lastLine = synchronized(tailLock) { tailLines.lastOrNull() }?.take(160)
                     LogBuffer.e("Core", "$engineName terminated unexpectedly (exit code $exitCode)")
                     onUnexpectedExit(exitCode, lastLine)
                 }

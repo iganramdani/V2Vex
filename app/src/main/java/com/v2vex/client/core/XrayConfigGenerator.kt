@@ -59,24 +59,6 @@ object XrayConfigGenerator {
                 put("loglevel", settings.logLevel)
             }
 
-            // Built-in Stats & Policy
-            putJsonObject("stats") {}
-            putJsonObject("policy") {
-                putJsonObject("system") {
-                    put("statsInboundUplink", true)
-                    put("statsInboundDownlink", true)
-                    put("statsOutboundUplink", true)
-                    put("statsOutboundDownlink", true)
-                }
-            }
-
-            putJsonObject("api") {
-                put("tag", "api")
-                putJsonArray("services") {
-                    add("StatsService")
-                }
-            }
-
             // Xray Observatory Auto-Failover when multiple failover nodes are configured
             if (activeFailovers.isNotEmpty()) {
                 putJsonObject("observatory") {
@@ -84,7 +66,7 @@ object XrayConfigGenerator {
                         add("proxy")
                     }
                     put("probeUrl", settings.speedTest.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" })
-                    put("probeInterval", "10s")
+                    put("probeInterval", "5m")
                     put("enableConcurrency", true)
                 }
             }
@@ -99,16 +81,21 @@ object XrayConfigGenerator {
                 }
             }
 
-            // DNS Engine
-            put("dns", buildDns(settings, hasGeoSite))
+            val usesGeoSite = hasGeoSite && (
+                settings.routingPreset != RoutingPreset.GLOBAL ||
+                    settings.customRules.any { it.enabled && it.values.contains("geosite:", ignoreCase = true) }
+                )
 
-            // Inbounds: Local SOCKS5 + HTTP + API
+            // DNS Engine
+            put("dns", buildDns(settings, usesGeoSite))
+
+            // Inbounds: Local SOCKS5 + HTTP
             put("inbounds", buildInbounds(settings))
 
             // Outbounds: Primary Proxy + Failover nodes + optional Chain Hop + Fragment + Direct + Block
             put("outbounds", buildOutbounds(profile, settings, chainProfile, activeFailovers))
 
-            // Routing Engine (with optional leastPing balancer + safe GeoData fallbacks & validation)
+            // Routing Engine (with optional balancer + safe GeoData fallbacks & validation)
             put(
                 "routing",
                 buildRouting(
@@ -130,19 +117,20 @@ object XrayConfigGenerator {
         Unit
     }
 
-    private fun buildDns(settings: AppSettings, hasGeoSite: Boolean): JsonObject = buildJsonObject {
+    private fun buildDns(settings: AppSettings, useGeoSitePrivate: Boolean): JsonObject = buildJsonObject {
         put("queryStrategy", settings.dns.queryStrategy)
         putJsonArray("servers") {
             if (settings.dns.enableFakeDns) {
                 add("fakedns")
             }
-            if (settings.dns.remoteDns.isNotBlank()) {
-                add(settings.dns.remoteDns)
-            }
-            if (settings.dns.backupDns.isNotBlank()) {
-                add(settings.dns.backupDns)
-            }
-            if (settings.dns.directDns.isNotBlank() && hasGeoSite) {
+            val added = linkedSetOf<String>()
+            val primary = settings.dns.remoteDns.trim().ifBlank { "https://1.1.1.1/dns-query" }
+            if (added.add(primary)) add(primary)
+            val backup = settings.dns.backupDns.trim().ifBlank { "https://8.8.8.8/dns-query" }
+            if (added.add(backup)) add(backup)
+            // Encrypted DoT fallback over direct IP so a wedged DoH HTTP/2 pipe never deadlocks DNS
+            if (added.add("tls://1.1.1.1")) add("tls://1.1.1.1")
+            if (settings.dns.directDns.isNotBlank() && useGeoSitePrivate) {
                 add(buildJsonObject {
                     put("address", settings.dns.directDns)
                     putJsonArray("domains") {
@@ -195,16 +183,6 @@ object XrayConfigGenerator {
                 }
             }
             put("sniffing", buildSniffing(settings))
-        })
-
-        add(buildJsonObject {
-            put("tag", "api-in")
-            put("port", settings.apiPort)
-            put("listen", "127.0.0.1")
-            put("protocol", "dokodemo-door")
-            putJsonObject("settings") {
-                put("address", "127.0.0.1")
-            }
         })
     }
 
@@ -277,22 +255,24 @@ object XrayConfigGenerator {
             add(buildFragmentOutbound(settings))
         }
 
-        // Direct outbound
+        // Direct outbound (Xray 26.11+: domainStrategy lives in streamSettings.sockopt)
         add(buildJsonObject {
             put("tag", "direct")
             put("protocol", "freedom")
-            putJsonObject("settings") {
-                put("domainStrategy", settings.outboundDomainStrategy.takeIf { it != "AsIs" } ?: "UseIP")
+            putJsonObject("settings") {}
+            putJsonObject("streamSettings") {
+                putJsonObject("sockopt") {
+                    put("domainStrategy", settings.outboundDomainStrategy.takeIf { it != "AsIs" } ?: "UseIP")
+                    put("tcpNoDelay", true)
+                }
             }
         })
 
-        // Built-in Xray DNS Outbound (hijacks port 53 to use encrypted DoH + Xray DNS cache in <1ms!)
+        // Built-in Xray DNS Outbound (hijacks port 53 to use encrypted DoH/DoT + Xray DNS cache)
         add(buildJsonObject {
             put("tag", "dns-out")
             put("protocol", "dns")
-            putJsonObject("settings") {
-                put("nonIPQuery", "skip")
-            }
+            putJsonObject("settings") {}
         })
 
         // Block outbound
@@ -615,12 +595,13 @@ object XrayConfigGenerator {
         }
 
         val hasDialStrategy = settings.outboundDomainStrategy != "AsIs"
-        if (!dialerProxyTag.isNullOrBlank() || hasDialStrategy) {
-            putJsonObject("sockopt") {
-                if (!dialerProxyTag.isNullOrBlank()) put("dialerProxy", dialerProxyTag)
-                if (hasDialStrategy) put("domainStrategy", settings.outboundDomainStrategy)
-                put("tcpNoDelay", true)
-            }
+        putJsonObject("sockopt") {
+            if (!dialerProxyTag.isNullOrBlank()) put("dialerProxy", dialerProxyTag)
+            if (hasDialStrategy) put("domainStrategy", settings.outboundDomainStrategy)
+            put("tcpNoDelay", true)
+            put("tcpKeepAliveIdle", 30)
+            put("tcpKeepAliveInterval", 10)
+            put("tcpUserTimeout", 15000)
         }
     }
 
@@ -645,13 +626,7 @@ object XrayConfigGenerator {
             }
         }
         putJsonArray("rules") {
-            add(buildJsonObject {
-                put("type", "field")
-                putJsonArray("inboundTag") { add("api-in") }
-                put("outboundTag", "api")
-            })
-
-            // Hijack port 53 DNS queries into Xray internal DoH + cache engine (<1ms cached response!)
+            // Hijack port 53 DNS queries into Xray internal DoH/DoT + cache engine
             add(buildJsonObject {
                 put("type", "field")
                 putJsonArray("inboundTag") {

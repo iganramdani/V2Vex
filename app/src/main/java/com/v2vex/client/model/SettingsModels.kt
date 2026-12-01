@@ -128,7 +128,7 @@ data class AppSettings(
     // Pro Network Stability (QUIC Guard + Carrier NAT64 IPv4/IPv6 Dial Strategy)
     val blockQuic: Boolean = true,
     val outboundDomainStrategy: String = "AsIs", // AsIs / UseIPv4 / UseIPv6
-    val autoHealthFallback: Boolean = true, // Post-connect HTTP 204 health probe & runtime crash failover in AUTO mode
+    val autoHealthFallback: Boolean = false, // Deprecated in v4.0 (kept for JSON backward compatibility)
 
     // Multi-Hop Proxy Chain (optional secondary node ID)
     val chainProfileId: String? = null,
