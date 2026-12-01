@@ -178,6 +178,7 @@ fun V2VexRoot(
                             profiles = profiles,
                             subscriptions = subscriptions,
                             selectedProfileId = selectedProfile?.id,
+                            activeBalancedProfileId = if (connectionStatus.state == VpnConnectionState.CONNECTED) connectionStatus.activeProfileId else null,
                             settings = settings,
                             isTestingBatch = isTestingBatch,
                             isGeneratingWarp = isGeneratingWarp,

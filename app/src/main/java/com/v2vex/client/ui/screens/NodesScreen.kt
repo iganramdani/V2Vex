@@ -75,6 +75,7 @@ fun NodesScreen(
     profiles: List<ServerProfile>,
     subscriptions: List<Subscription>,
     selectedProfileId: String?,
+    activeBalancedProfileId: String? = null,
     settings: AppSettings,
     isTestingBatch: Boolean,
     isGeneratingWarp: Boolean,

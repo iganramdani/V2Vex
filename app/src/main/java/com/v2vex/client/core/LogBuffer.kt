@@ -129,6 +129,7 @@ object LogBuffer {
     fun log(level: LogLevel, source: String, message: String) {
         val ts = timeFmt.get()?.format(Date()) ?: ""
         val isSys = source !in ENGINE_SOURCES
+        var pendingProxyTag: String? = null
         synchronized(lock) {
             val entry = LogEntry(
                 id = nextId++,
@@ -145,11 +146,45 @@ object LogBuffer {
                 if (engineBuffer.size >= MAX_ENGINE_ENTRIES) engineBuffer.removeFirst()
                 engineBuffer.addLast(entry)
                 extractLiveConnectionLocked(ts, message)
+                val tag = extractActiveProxyTag(message)
+                if (tag != null) {
+                    val now = System.currentTimeMillis()
+                    if (tag != lastEmittedProxyTag && now - lastProxyTagEmitMs >= 1000L) {
+                        lastEmittedProxyTag = tag
+                        lastProxyTagEmitMs = now
+                        pendingProxyTag = tag
+                    }
+                }
             }
+        }
+        if (pendingProxyTag != null) {
+            onActiveProxyTagChanged?.invoke(pendingProxyTag!!)
         }
         val formattedLine = "[$ts] [${level.tag}] [$source] $message\n"
         enqueueDiskWrite(formattedLine, immediate = (level == LogLevel.ERROR))
         scheduleFlush()
+    }
+
+    @Volatile
+    var onActiveProxyTagChanged: ((String) -> Unit)? = null
+    private var lastEmittedProxyTag: String? = null
+    private var lastProxyTagEmitMs: Long = 0L
+    private val activeProxyTagRegex = Regex("""\[(?:socks-in|http-in)\s*->\s*(proxy(?:-\d+)?)\]""")
+
+    internal fun resetProxyTagTracker() {
+        synchronized(lock) {
+            lastEmittedProxyTag = null
+            lastProxyTagEmitMs = 0L
+        }
+    }
+
+    private fun extractActiveProxyTag(line: String): String? {
+        activeProxyTagRegex.find(line)?.let { return it.groupValues[1] }
+        detourRegex.find(line)?.let { m ->
+            val tag = m.groupValues[1]
+            if (tag == "proxy" || tag.startsWith("proxy-")) return tag
+        }
+        return null
     }
 
     private val diskChannel = kotlinx.coroutines.channels.Channel<Pair<String, Boolean>>(

@@ -107,6 +107,7 @@ class V2VexVpnService : VpnService() {
     @Volatile private var lastGoodConfigJson: String? = null
     @Volatile private var lastGoodUseSingBox: Boolean = false
     @Volatile private var lastGoodCoreStatus: String = ""
+    @Volatile private var balancerTagMap: Map<String, ServerProfile> = emptyMap()
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -396,6 +397,7 @@ class V2VexVpnService : VpnService() {
     ): String {
         val chainProfile = app.repository.getProfileById(settings.chainProfileId)
         if (useSingBox) {
+            balancerTagMap = emptyMap()
             return SingBoxConfigGenerator.generate(profile, settings, chainProfile = chainProfile)
         }
         val failovers = if (includeFailoverPool && settings.enableAutoFailover) {
@@ -435,6 +437,15 @@ class V2VexVpnService : VpnService() {
             }
             chosen
         } else emptyList()
+
+        balancerTagMap = if (failovers.isNotEmpty()) {
+            buildMap {
+                put("proxy", profile)
+                failovers.take(4).forEachIndexed { idx, p -> put("proxy-${idx + 1}", p) }
+            }
+        } else {
+            emptyMap()
+        }
 
         val validGeoIp = app.coreManager.availableGeoIpTags().toSet()
         val validGeoSite = app.coreManager.availableGeoSiteTags().toSet()
@@ -580,13 +591,26 @@ class V2VexVpnService : VpnService() {
     }
 
     /**
-     * Demand-Driven Pure L3 TUN Speed Meter (v4.0):
-     * - Suspends completely (0 Hz, 0 JNI calls, 0 wakeups) when screen is off OR no UI collector is observing.
-     * - Foreground notification is updated strictly on state transitions (no per-second SystemUI wakeups).
+     * Accurate 1-Second Pure L3 TUN Speed Meter (v4.1.1):
+     * - Runs at exact 1,000ms intervals while screen is ON, updating both live telemetry and
+     *   the foreground notification with exact per-second speed and live Load-Balance active node.
+     * - Suspends completely (0 Hz, 0 JNI calls, 0 wakeups) when screen is OFF / Doze.
      */
     private fun startTelemetryLoop(profile: ServerProfile) {
         telemetryJob?.cancel()
+        LogBuffer.resetProxyTagTracker()
+        LogBuffer.onActiveProxyTagChanged = { tag ->
+            val matched = balancerTagMap[tag]
+            if (matched != null) {
+                VpnStateHolder.updateActiveBalancerNode(
+                    profileId = matched.id,
+                    profileName = matched.name,
+                    badge = matched.shortBadge()
+                )
+            }
+        }
         telemetryJob = serviceScope.launch(Dispatchers.Default) {
+            val nm = getSystemService(NotificationManager::class.java)
             var prevTunTx = 0L
             var prevTunRx = 0L
             var prevLabTx = SpeedLabTrafficCounter.txBytes.get()
@@ -594,12 +618,10 @@ class V2VexVpnService : VpnService() {
             var totalSessionDl = 0L
             var totalSessionUl = 0L
 
-            combine(screenOnFlow, VpnStateHolder.hasActiveTelemetryCollectors) { screenOn, hasUi ->
-                screenOn && hasUi
-            }.collectLatest { active ->
-                if (!active) return@collectLatest
+            screenOnFlow.collectLatest { screenOn ->
+                if (!screenOn) return@collectLatest
 
-                // Re-anchor baseline on resume so idle traffic does not spike instant speed
+                // Re-anchor baseline on screen-on so idle traffic does not spike instant speed
                 val initStats = runCatching { TProxyService.TProxyGetStats() }.getOrNull()
                 val initTunTx = initStats?.getOrNull(1)?.coerceAtLeast(0L) ?: prevTunTx
                 val initTunRx = initStats?.getOrNull(3)?.coerceAtLeast(0L) ?: prevTunRx
@@ -610,11 +632,9 @@ class V2VexVpnService : VpnService() {
                 prevLabTx = SpeedLabTrafficCounter.txBytes.get()
                 prevLabRx = SpeedLabTrafficCounter.rxBytes.get()
                 var prevNs = SystemClock.elapsedRealtimeNanos()
-                var smoothDlBps = 0.0
-                var smoothUlBps = 0.0
 
                 while (isActive) {
-                    delay(500L)
+                    delay(1000L)
                     val nowNs = SystemClock.elapsedRealtimeNanos()
                     val deltaSec = (nowNs - prevNs).coerceAtLeast(1L) / 1_000_000_000.0
                     prevNs = nowNs
@@ -640,19 +660,22 @@ class V2VexVpnService : VpnService() {
                     totalSessionDl += rxDelta
                     totalSessionUl += txDelta
 
-                    val rawDlBps = (rxDelta * 8.0) / deltaSec
-                    val rawUlBps = (txDelta * 8.0) / deltaSec
-
-                    smoothDlBps = if (rawDlBps == 0.0 && smoothDlBps < 4_000.0) 0.0 else (0.60 * rawDlBps + 0.40 * smoothDlBps)
-                    smoothUlBps = if (rawUlBps == 0.0 && smoothUlBps < 4_000.0) 0.0 else (0.60 * rawUlBps + 0.40 * smoothUlBps)
+                    val exactDlBps = ((rxDelta * 8.0) / deltaSec).toLong()
+                    val exactUlBps = ((txDelta * 8.0) / deltaSec).toLong()
 
                     VpnStateHolder.updateTelemetry(
-                        downloadBps = smoothDlBps.toLong(),
-                        uploadBps = smoothUlBps.toLong(),
+                        downloadBps = exactDlBps,
+                        uploadBps = exactUlBps,
                         totalDownloadBytes = totalSessionDl,
                         totalUploadBytes = totalSessionUl,
                         screenOn = true
                     )
+
+                    val unit = (application as V2VexApp).repository.settings.value.speedUnit
+                    val activeName = VpnStateHolder.connectionStatus.value.activeProfileName.ifBlank { profile.name }
+                    val title = "↓ ${SpeedMath.formatSpeed(exactDlBps, unit)}  ↑ ${SpeedMath.formatSpeed(exactUlBps, unit)}"
+                    val subtitle = "$activeName · ↓ ${SpeedMath.formatBytes(totalSessionDl)} ↑ ${SpeedMath.formatBytes(totalSessionUl)}"
+                    nm?.notify(NOTIF_ID, buildNotification(title, subtitle))
                 }
             }
         }
@@ -705,6 +728,8 @@ class V2VexVpnService : VpnService() {
     }
 
     private fun stopTunnel(error: String? = null) {
+        LogBuffer.onActiveProxyTagChanged = null
+        balancerTagMap = emptyMap()
         handoverJob?.cancel()
         handoverJob = null
         reloadJob?.cancel()
@@ -729,6 +754,8 @@ class V2VexVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        LogBuffer.onActiveProxyTagChanged = null
+        balancerTagMap = emptyMap()
         handoverJob?.cancel()
         reloadJob?.cancel()
         telemetryJob?.cancel()

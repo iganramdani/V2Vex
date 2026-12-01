@@ -50,4 +50,68 @@ class V2VexV410UnitTest {
         assertTrue(json.contains("https+local://1.1.1.1/dns-query"))
         assertFalse(json.contains("\"allowInsecure\""))
     }
+
+    @Test
+    fun loadBalanceAutoElevatesXrayLogLevelToInfo() {
+        val withLb = XrayConfigGenerator.generate(
+            profile = node("A", "a.example.com"),
+            settings = AppSettings(enableAutoFailover = true, logLevel = "warning"),
+            failoverProfiles = listOf(node("B", "b.example.com"))
+        )
+        assertTrue(withLb.contains("\"loglevel\": \"info\""))
+
+        val withoutLb = XrayConfigGenerator.generate(
+            profile = node("A", "a.example.com"),
+            settings = AppSettings(enableAutoFailover = false, logLevel = "warning")
+        )
+        assertTrue(withoutLb.contains("\"loglevel\": \"warning\""))
+    }
+
+    @Test
+    fun vpnStateHolderUpdatesActiveBalancerNodeOnlyWhenConnected() {
+        com.v2vex.client.service.VpnStateHolder.setDisconnected()
+        com.v2vex.client.service.VpnStateHolder.updateActiveBalancerNode("n2", "Node 2", "VLESS")
+        assertTrue(com.v2vex.client.service.VpnStateHolder.connectionStatus.value.activeProfileId == null)
+
+        com.v2vex.client.service.VpnStateHolder.setConnected("n1", "Node 1", "VLESS", "Xray")
+        val since = com.v2vex.client.service.VpnStateHolder.connectionStatus.value.connectedSinceMs
+        com.v2vex.client.service.VpnStateHolder.updateActiveBalancerNode("n2", "Node 2", "VLESS · TLS")
+        val status = com.v2vex.client.service.VpnStateHolder.connectionStatus.value
+        assertTrue(status.activeProfileId == "n2")
+        assertTrue(status.activeProfileName == "Node 2")
+        assertTrue(status.connectedSinceMs == since)
+        com.v2vex.client.service.VpnStateHolder.setDisconnected()
+    }
+
+    @Test
+    fun logBufferExtractsActiveProxyTagWithOneSecondThrottle() {
+        val emitted = mutableListOf<String>()
+        com.v2vex.client.core.LogBuffer.resetProxyTagTracker()
+        com.v2vex.client.core.LogBuffer.onActiveProxyTagChanged = { emitted.add(it) }
+        try {
+            com.v2vex.client.core.LogBuffer.log(
+                com.v2vex.client.core.LogLevel.INFO,
+                "Xray-core",
+                "from tcp:127.0.0.1:48582 accepted tcp:3.33.139.205:443 [socks-in -> direct]"
+            )
+            assertTrue(emitted.isEmpty())
+
+            com.v2vex.client.core.LogBuffer.log(
+                com.v2vex.client.core.LogLevel.INFO,
+                "Xray-core",
+                "from tcp:127.0.0.1:48582 accepted tcp:3.33.139.205:443 [socks-in -> proxy-2]"
+            )
+            assertTrue(emitted == listOf("proxy-2"))
+
+            // Immediate second tag within 1s must be throttled
+            com.v2vex.client.core.LogBuffer.log(
+                com.v2vex.client.core.LogLevel.INFO,
+                "Xray-core",
+                "from tcp:127.0.0.1:48583 accepted tcp:3.33.139.205:443 [http-in -> proxy-3]"
+            )
+            assertTrue(emitted == listOf("proxy-2"))
+        } finally {
+            com.v2vex.client.core.LogBuffer.onActiveProxyTagChanged = null
+        }
+    }
 }

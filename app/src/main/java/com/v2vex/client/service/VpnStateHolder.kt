@@ -87,6 +87,29 @@ object VpnStateHolder {
         }
     }
 
+    /**
+     * Updates the displayed active node in-place when Xray Load Balance switches outbounds,
+     * preserving [connectedSinceMs] and ignoring late log lines if VPN is not CONNECTED.
+     */
+    fun updateActiveBalancerNode(profileId: String, profileName: String, badge: String) {
+        _connectionStatus.update { cur ->
+            if (cur.state != VpnConnectionState.CONNECTED || cur.activeProfileId == profileId) cur
+            else cur.copy(
+                activeProfileId = profileId,
+                activeProfileName = profileName,
+                activeProtocolBadge = badge
+            )
+        }
+        _snapshot.update { cur ->
+            if (cur.state != VpnConnectionState.CONNECTED || cur.activeProfileId == profileId) cur
+            else cur.copy(
+                activeProfileId = profileId,
+                activeProfileName = profileName,
+                activeProtocolBadge = badge
+            )
+        }
+    }
+
     fun updateTelemetry(
         downloadBps: Long,
         uploadBps: Long,

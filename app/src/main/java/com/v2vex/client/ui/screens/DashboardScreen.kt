@@ -177,15 +177,25 @@ fun DashboardScreen(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val liveName = if (isConnected && status.activeProfileName.isNotBlank()) {
+                        status.activeProfileName
+                    } else {
+                        selectedProfile?.name ?: "No server selected"
+                    }
+                    val liveBadge = if (isConnected && status.activeProtocolBadge.isNotBlank()) {
+                        status.activeProtocolBadge
+                    } else {
+                        selectedProfile?.shortBadge() ?: "Tap to add or import a node"
+                    }
                     Text(
-                        text = selectedProfile?.name ?: "No server selected",
+                        text = liveName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = selectedProfile?.shortBadge() ?: "Tap to add or import a node",
+                        text = liveBadge,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

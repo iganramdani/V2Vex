@@ -54,9 +54,14 @@ object XrayConfigGenerator {
             }.take(4)
         } else emptyList()
 
+        val effectiveLogLevel = if (
+            activeFailovers.isNotEmpty() &&
+            settings.logLevel in setOf("warning", "error", "none")
+        ) "info" else settings.logLevel
+
         val root = buildJsonObject {
             putJsonObject("log") {
-                put("loglevel", settings.logLevel)
+                put("loglevel", effectiveLogLevel)
             }
 
             // Xray Observatory Auto-Failover when multiple failover nodes are configured
