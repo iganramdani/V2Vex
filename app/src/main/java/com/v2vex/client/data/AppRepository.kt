@@ -216,6 +216,14 @@ class AppRepository(context: Context) {
         if (persist) saveProfilesAsync()
     }
 
+    fun updateRealDelays(results: Map<String, Int>, persist: Boolean = true) {
+        _profiles.value = _profiles.value.map { p ->
+            val ms = results[p.id]
+            if (ms != null) p.copy(realDelayMs = ms) else p
+        }
+        if (persist) saveProfilesAsync()
+    }
+
     fun updateProfileSpeed(profileId: String?, downloadMbps: Double, uploadMbps: Double) {
         if (profileId == null) return
         _profiles.value = _profiles.value.map { p ->

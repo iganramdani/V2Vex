@@ -89,6 +89,7 @@ data class ServerProfile(
     // Metadata & Telemetry
     val subscriptionId: String? = null,
     val latencyMs: Int? = null,
+    val realDelayMs: Int? = null,
     val lastDownloadMbps: Double? = null,
     val lastUploadMbps: Double? = null,
     val createdAt: Long = System.currentTimeMillis()

@@ -186,6 +186,7 @@ fun V2VexRoot(
                             onDeleteProfile = { vm.deleteProfile(it) },
                             onImportRaw = { vm.importRaw(it) },
                             onPingAll = { vm.pingAll() },
+                            onRealDelayAll = { vm.realDelayAll() },
                             onSelectFastest = { vm.selectFastest() },
                             onGenerateWarp = { vm.generateFreeWarp() },
                             onAddSubscription = { n, u -> vm.addSubscription(n, u) },

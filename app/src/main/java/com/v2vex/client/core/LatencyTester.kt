@@ -91,4 +91,92 @@ object LatencyTester {
             }
         }.awaitAll().toMap()
     }
+
+    /**
+     * Real Test Delay (HTTP 204 through each node's actual proxy tunnel) using chunked temporary
+     * multi-outbound Xray instances (max 15 nodes/chunk) on ephemeral 127.0.0.1 HTTP ports.
+     * Sing-box-only / RAW_JSON / allowInsecure-only profiles fall back to TCP RTT so one
+     * incompatible profile never fails the Xray batch.
+     */
+    suspend fun testRealDelayBatch(
+        profiles: List<ServerProfile>,
+        coreManager: CoreManager,
+        settings: com.v2vex.client.model.AppSettings,
+        probeUrl: String = settings.speedTest.pingUrl.ifBlank { "https://www.gstatic.com/generate_204" },
+        onResult: (profileId: String, realDelayMs: Int) -> Unit
+    ): Map<String, Int> = withContext(Dispatchers.IO) {
+        val results = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val (binary, _) = coreManager.resolveExecutableBinary()
+        if (binary == null || !binary.canExecute()) {
+            LogBuffer.w("PING", "Real Test Delay unavailable: Xray binary not executable")
+            return@withContext emptyMap()
+        }
+
+        val xrayCompatible = profiles.filter {
+            it.protocol != ProxyProtocol.RAW_JSON &&
+                it.protocol != ProxyProtocol.HYSTERIA2 &&
+                it.protocol != ProxyProtocol.TUIC &&
+                it.protocol != ProxyProtocol.WIREGUARD &&
+                !(it.allowInsecure && it.verifyPeerCertByName.isBlank()) &&
+                it.address.isNotBlank()
+        }
+        val excludedPorts = setOf(settings.socksPort, settings.httpPort, settings.apiPort)
+
+        for (chunk in xrayCompatible.chunked(15)) {
+            val nodesWithPorts = mutableListOf<Pair<ServerProfile, Int>>()
+            val usedPorts = HashSet<Int>(excludedPorts)
+            for (p in chunk) {
+                val port = allocateEphemeralPort(usedPorts) ?: continue
+                usedPorts.add(port)
+                nodesWithPorts.add(p to port)
+            }
+            if (nodesWithPorts.isEmpty()) continue
+
+            val cfgFile = java.io.File(coreManager.coreDir, "real_delay_batch.json")
+            val cfgJson = XrayConfigGenerator.generateRealDelayBatchConfig(nodesWithPorts, settings)
+            cfgFile.writeText(cfgJson)
+
+            var proc: Process? = null
+            try {
+                val pb = ProcessBuilder(binary.absolutePath, "run", "-c", cfgFile.absolutePath)
+                    .directory(coreManager.coreDir)
+                    .redirectErrorStream(true)
+                pb.environment()["XRAY_LOCATION_ASSET"] = coreManager.assetsDir.absolutePath
+                proc = pb.start()
+                kotlinx.coroutines.delay(350L)
+
+                coroutineScope {
+                    nodesWithPorts.map { (profile, port) ->
+                        async(Dispatchers.IO) {
+                            val ms = testRealProxyDelay(
+                                httpProxyPort = port,
+                                probeUrl = probeUrl,
+                                timeoutMs = 5000
+                            )
+                            results[profile.id] = ms
+                            onResult(profile.id, ms)
+                        }
+                    }.awaitAll()
+                }
+            } catch (t: Throwable) {
+                LogBuffer.w("PING", "Real Test Delay batch error: ${t.message}")
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    runCatching { proc?.destroyForcibly() }
+                    runCatching { cfgFile.delete() }
+                }
+            }
+        }
+        results.toMap()
+    }
+
+    private fun allocateEphemeralPort(excluded: Set<Int>): Int? {
+        repeat(10) {
+            val port = runCatching {
+                java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            }.getOrNull() ?: return null
+            if (port !in excluded) return port
+        }
+        return null
+    }
 }

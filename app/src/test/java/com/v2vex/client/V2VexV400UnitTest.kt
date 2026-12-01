@@ -41,7 +41,7 @@ class V2VexV400UnitTest {
         assertTrue(json.contains("\"tcpKeepAliveIdle\": 30"))
         assertTrue(json.contains("\"tcpKeepAliveInterval\": 10"))
         assertTrue(json.contains("\"tcpUserTimeout\": 15000"))
-        assertTrue(json.contains("tls://1.1.1.1"))
+        assertTrue(json.contains("https+local://1.1.1.1/dns-query"))
         assertFalse(json.contains("\"observatory\""))
         // GLOBAL mode without custom GeoData rules must not emit geosite:private
         assertFalse(json.contains("geosite:private"))

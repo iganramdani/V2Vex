@@ -83,6 +83,7 @@ fun NodesScreen(
     onDeleteProfile: (String) -> Unit,
     onImportRaw: (String) -> Int,
     onPingAll: () -> Unit,
+    onRealDelayAll: () -> Unit,
     onSelectFastest: () -> Unit,
     onGenerateWarp: () -> Unit,
     onAddSubscription: (name: String, url: String) -> Unit,
@@ -296,6 +297,28 @@ fun NodesScreen(
             }
 
             Surface(
+                onClick = { if (!isTestingBatch) onRealDelayAll() },
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, outlineTone),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isTestingBatch) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Real Delay", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            Surface(
                 onClick = onSelectFastest,
                 shape = RoundedCornerShape(10.dp),
                 color = signalTone.copy(alpha = 0.10f),
@@ -469,14 +492,21 @@ private fun NodeCard(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                         )
                     }
-                    profile.latencyMs?.let { ms ->
+                    val displayDelay = profile.realDelayMs ?: profile.latencyMs
+                    val isReal = profile.realDelayMs != null
+                    displayDelay?.let { ms ->
                         val color = when {
                             ms < 0 -> XrayCoral
-                            ms < 150 -> signalTone
+                            ms < 300 -> signalTone
                             else -> MaterialTheme.colorScheme.onSurface
                         }
+                        val label = when {
+                            ms < 0 -> if (isReal) "DEAD" else "ERR"
+                            isReal -> "${ms}ms · Real"
+                            else -> "${ms}ms"
+                        }
                         Text(
-                            text = if (ms < 0) "ERR" else "${ms}ms",
+                            text = label,
                             style = MaterialTheme.typography.labelSmall,
                             color = color,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)

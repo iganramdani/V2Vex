@@ -275,6 +275,28 @@ class V2VexViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun realDelayAll() {
+        val list = profiles.value
+        if (list.isEmpty() || _isTestingBatch.value) return
+        viewModelScope.launch {
+            _isTestingBatch.value = true
+            val results = LatencyTester.testRealDelayBatch(
+                profiles = list,
+                coreManager = app.coreManager,
+                settings = settings.value
+            ) { id, ms ->
+                app.repository.updateRealDelays(mapOf(id to ms), persist = false)
+            }
+            app.repository.updateRealDelays(results, persist = true)
+            _isTestingBatch.value = false
+            val alive = results.values.count { it > 0 }
+            emitMessage("Real Delay done: $alive/${results.size} alive (Load Balance updated)")
+            if (settings.value.enableAutoFailover) {
+                V2VexVpnService.reloadIfRunning(app)
+            }
+        }
+    }
+
     fun selectFastest() {
         val list = profiles.value
         if (list.isEmpty() || _isTestingBatch.value) return

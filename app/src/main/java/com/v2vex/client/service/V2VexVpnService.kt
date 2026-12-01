@@ -296,6 +296,10 @@ class V2VexVpnService : VpnService() {
                         badge = profile.shortBadge(),
                         coreMode = "${launchRes.status} · L3 TUN"
                     )
+                    getSystemService(NotificationManager::class.java)?.notify(
+                        NOTIF_ID,
+                        buildNotification("V2Vex · Connected", "${profile.name} · L3 TUN active")
+                    )
                     startTelemetryLoop(profile)
                 } catch (t: Throwable) {
                     LogBuffer.e("VPN", "Tunnel start failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -375,8 +379,10 @@ class V2VexVpnService : VpnService() {
     private fun shouldUseSingBox(profile: ServerProfile, settings: AppSettings): Boolean = when (settings.coreEngine) {
         CoreEnginePreference.SING_BOX -> true
         CoreEnginePreference.XRAY -> false
-        CoreEnginePreference.AUTO -> when (profile.protocol) {
-            ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC -> true
+        CoreEnginePreference.AUTO -> when {
+            profile.protocol == ProxyProtocol.HYSTERIA2 || profile.protocol == ProxyProtocol.TUIC -> true
+            // Xray 26.11+ removed allowInsecure; route self-signed allowInsecure profiles to Sing-box
+            profile.allowInsecure && profile.verifyPeerCertByName.isBlank() && profile.protocol != ProxyProtocol.RAW_JSON -> true
             else -> false
         }
     }
@@ -394,15 +400,40 @@ class V2VexVpnService : VpnService() {
         }
         val failovers = if (includeFailoverPool && settings.enableAutoFailover) {
             val selectedIds = settings.failoverNodeIds.toSet()
-            val all = app.repository.profiles.value
-            if (selectedIds.isNotEmpty()) {
-                all.filter { it.id in selectedIds && it.id != profile.id }
-            } else {
-                // Only pick verified reachable nodes (latencyMs > 0) — never blindly probe broken nodes!
-                all.filter { it.id != profile.id && (it.latencyMs ?: -1) > 0 }
-                    .sortedBy { it.latencyMs }
-                    .take(3)
+            val candidates = app.repository.profiles.value.filter {
+                it.id != profile.id &&
+                    it.protocol != ProxyProtocol.RAW_JSON &&
+                    it.protocol != ProxyProtocol.HYSTERIA2 &&
+                    it.protocol != ProxyProtocol.TUIC &&
+                    !(it.allowInsecure && it.verifyPeerCertByName.isBlank()) &&
+                    it.realDelayMs != -1 // Exclude nodes proven dead by Real Test Delay
             }
+            val chosen = if (selectedIds.isNotEmpty()) {
+                candidates.filter { it.id in selectedIds }
+                    .sortedBy { it.realDelayMs?.takeIf { d -> d > 0 } ?: it.latencyMs?.takeIf { d -> d > 0 } ?: Int.MAX_VALUE }
+            } else {
+                // Tier 1: Verified Real Test Delay > 0 sorted ascending
+                val realVerified = candidates.filter { (it.realDelayMs ?: 0) > 0 }
+                    .sortedBy { it.realDelayMs }
+                    .take(3)
+                if (realVerified.isNotEmpty()) {
+                    realVerified
+                } else {
+                    // Tier 2: Fallback to TCP RTT > 0 when Real Test Delay hasn't been run yet
+                    candidates.filter { (it.latencyMs ?: -1) > 0 }
+                        .sortedBy { it.latencyMs }
+                        .take(3)
+                }
+            }
+            if (chosen.isNotEmpty()) {
+                val summary = chosen.joinToString { p ->
+                    val d = p.realDelayMs?.takeIf { it > 0 }?.let { "${it}ms(real)" }
+                        ?: p.latencyMs?.takeIf { it > 0 }?.let { "${it}ms(tcp)" } ?: "untested"
+                    "${p.name}=$d"
+                }
+                LogBuffer.i("VPN", "Load balance pool (${settings.balancerStrategy}): $summary")
+            }
+            chosen
         } else emptyList()
 
         val validGeoIp = app.coreManager.availableGeoIpTags().toSet()
@@ -441,6 +472,10 @@ class V2VexVpnService : VpnService() {
                             profileName = profile.name,
                             badge = profile.shortBadge(),
                             coreMode = "${launchRes.status} · L3 TUN"
+                        )
+                        getSystemService(NotificationManager::class.java)?.notify(
+                            NOTIF_ID,
+                            buildNotification("V2Vex · Connected", "${profile.name} · L3 TUN active")
                         )
                         LogBuffer.i(
                             "VPN",

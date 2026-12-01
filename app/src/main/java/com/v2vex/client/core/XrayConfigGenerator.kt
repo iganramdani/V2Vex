@@ -117,6 +117,61 @@ object XrayConfigGenerator {
         Unit
     }
 
+    /**
+     * Generates a lightweight multi-outbound Xray config for concurrent Real Test Delay (HTTP 204)
+     * across a bounded batch of Xray-compatible nodes. Each node gets its own 127.0.0.1 HTTP inbound
+     * routed 1:1 to its proxy outbound, using direct https+local:// DNS.
+     */
+    fun generateRealDelayBatchConfig(
+        nodesWithPorts: List<Pair<ServerProfile, Int>>,
+        settings: AppSettings
+    ): String {
+        val root = buildJsonObject {
+            putJsonObject("log") { put("loglevel", "none") }
+            putJsonObject("dns") {
+                put("queryStrategy", "UseIP")
+                putJsonArray("servers") {
+                    add("https+local://1.1.1.1/dns-query")
+                    add("https+local://8.8.8.8/dns-query")
+                }
+            }
+            putJsonArray("inbounds") {
+                nodesWithPorts.forEachIndexed { idx, (_, port) ->
+                    add(buildJsonObject {
+                        put("tag", "in-$idx")
+                        put("port", port)
+                        put("listen", "127.0.0.1")
+                        put("protocol", "http")
+                        putJsonObject("settings") {}
+                    })
+                }
+            }
+            putJsonArray("outbounds") {
+                nodesWithPorts.forEachIndexed { idx, (profile, _) ->
+                    add(buildOutbound(tag = "out-$idx", profile = profile, settings = settings, dialerProxyTag = null))
+                }
+                add(buildJsonObject {
+                    put("tag", "direct")
+                    put("protocol", "freedom")
+                    putJsonObject("settings") {}
+                })
+            }
+            putJsonObject("routing") {
+                put("domainStrategy", "AsIs")
+                putJsonArray("rules") {
+                    nodesWithPorts.forEachIndexed { idx, _ ->
+                        add(buildJsonObject {
+                            put("type", "field")
+                            putJsonArray("inboundTag") { add("in-$idx") }
+                            put("outboundTag", "out-$idx")
+                        })
+                    }
+                }
+            }
+        }
+        return prettyJson.encodeToString(JsonObject.serializer(), root)
+    }
+
     private fun buildDns(settings: AppSettings, useGeoSitePrivate: Boolean): JsonObject = buildJsonObject {
         put("queryStrategy", settings.dns.queryStrategy)
         putJsonArray("servers") {
@@ -128,8 +183,8 @@ object XrayConfigGenerator {
             if (added.add(primary)) add(primary)
             val backup = settings.dns.backupDns.trim().ifBlank { "https://8.8.8.8/dns-query" }
             if (added.add(backup)) add(backup)
-            // Encrypted DoT fallback over direct IP so a wedged DoH HTTP/2 pipe never deadlocks DNS
-            if (added.add("tls://1.1.1.1")) add("tls://1.1.1.1")
+            // Direct local DoH fallback so a wedged proxy DoH pipe never deadlocks DNS
+            if (added.add("https+local://1.1.1.1/dns-query")) add("https+local://1.1.1.1/dns-query")
             if (settings.dns.directDns.isNotBlank() && useGeoSitePrivate) {
                 add(buildJsonObject {
                     put("address", settings.dns.directDns)
@@ -500,9 +555,8 @@ object XrayConfigGenerator {
             SecurityType.TLS -> {
                 putJsonObject("tlsSettings") {
                     if (profile.sni.isNotBlank()) put("serverName", profile.sni)
-                    put("allowInsecure", profile.allowInsecure)
-                    // Xray 26.x: only emit verifyPeerCertByName when allowInsecure is false
-                    if (!profile.allowInsecure && profile.verifyPeerCertByName.isNotBlank()) {
+                    // Xray 26.11+ removed allowInsecure; use verifyPeerCertByName when configured
+                    if (profile.verifyPeerCertByName.isNotBlank()) {
                         put("verifyPeerCertByName", profile.verifyPeerCertByName)
                     }
                     if (!safeFingerprint.isNullOrBlank()) put("fingerprint", safeFingerprint)
